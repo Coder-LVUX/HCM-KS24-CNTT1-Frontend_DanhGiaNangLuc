@@ -37,9 +37,9 @@
 
 > Mục 4.3.1 đến 4.3.3 và ý c của Mục 4.3.4 chấm trực tiếp trên mã nguồn.
 
-- [ ] 4.3.1. Tìm kiếm và lọc
-- [ ] 4.3.2. Phân trang
-- [ ] 4.3.3. Đồng bộ URL
+- [x] 4.3.1. Tìm kiếm và lọc
+- [x] 4.3.2. Phân trang
+- [x] 4.3.3. Đồng bộ URL
 
 ### 4.3.4. Phản biện mã do AI sinh
 
@@ -48,27 +48,26 @@
 Các bước thao tác:
 
 ```text
-(Ghi từng bước vào đây – xoá dòng này)
-
+1. Chạy API ở chế độ chậm: npm run api:cham.
+2. Gõ từ khoá "tieu" vào ô tìm kiếm (request bắt đầu bằng "tieu" bị trễ 2,5 giây).
+3. Ngay sau khi request "tieu" được gửi đi (chưa kịp trả về), xoá hết ô tìm kiếm hoặc gõ tiếp từ khoá khác (ví dụ "truyen", request này chỉ trễ 0,1 giây).
 ```
 
 Kết quả hiển thị:
 
 ```text
-(Ghi kết quả em thấy trên trang – xoá dòng này)
-
+Ban đầu bảng hiển thị đúng kết quả của từ khoá mới ("truyen" hoặc toàn bộ danh sách), nhưng khoảng 2 giây sau bảng tự động đổi lại thành danh sách kết quả của từ khoá cũ "tieu".
 ```
 
 Kết quả đúng:
 
 ```text
-(Ghi kết quả đúng – xoá dòng này)
-
+Bảng phải luôn hiển thị kết quả khớp với từ khoá mới nhất đang có trong ô tìm kiếm ("truyen" hoặc toàn bộ danh sách), không bị kết quả của request cũ ghi đè lên.
 ```
 
 #### b) Vì sao hook hiển thị sai
 
-(Viết 1-3 câu – xoá dòng này)
+Hook `useProductSearch_ai.js` không huỷ request cũ và không kiểm tra thứ tự phản hồi khi tham số thay đổi. Do đó khi request cũ ("tieu", trễ 2,5 giây) trả về sau request mới ("truyen", trễ 0,1 giây), hàm `setData(res.data.data)` của request cũ vẫn chạy và ghi đè lên dữ liệu mới nhất (lỗi race condition).
 
 #### c) Hook đã sửa
 
@@ -80,9 +79,11 @@ Kết quả đúng:
 
 | Lần | Câu lệnh chính gửi cho AI | Đoạn mã hoặc ý AI đưa ra (file) | Quyết định (giữ/sửa/loại bỏ) | Lý do | Bằng chứng kiểm chứng (chạy thử gì, kết quả) |
 |---|---|---|---|---|---|
-| 1 | | | | | |
-| 2 | | | | | |
+| 1 | Viết hook `useDebounce` 500ms và đồng bộ `searchParams` với ô tìm kiếm, lọc, phân trang | `src/hooks/useDebounce.js`, `src/pages/ProductListPage.jsx` | Giữ và sửa nhẹ | Cần đảm bảo khi bấm Back/Forward trình duyệt thì `searchText` đồng bộ theo URL mà không bị ghi đè bởi giá trị debounce cũ | Chạy `npm run dev` + `npm run api`, gõ `"tieu"` chỉ thấy 1 request sau 500ms, bấm Back/Forward hiển thị đúng danh sách |
+| 2 | Sửa hook `useProductSearch_ai.js` dùng `AbortController` để tránh race condition | `src/hooks/useProductSearch.js` | Giữ | Cần bỏ qua lỗi `ERR_CANCELED` khi abort request cũ để không hiện thông báo lỗi giả và không tắt `loading` khi request mới đang chạy | Chạy `npm run api:cham`, gõ `"tieu"` rồi đổi nhanh sang `"truyen"`, danh sách giữ đúng kết quả `"truyen"` và không bị ghi đè |
 
 ## Ghi chú (không tính điểm)
 
-(Trường hợp biên em đã xử lý và cách xử lý, ví dụ từ khoá chỉ có khoảng trắng, page=-3, page=999 – xoá dòng này)
+- Từ khoá chỉ có khoảng trắng (ví dụ `"   "`): dùng `.trim()` trước khi đồng bộ lên URL và gửi tham số `q` lên API để tránh tìm kiếm rỗng sai lệch.
+- Tham số `page` trên URL không hợp lệ (ví dụ `page=-3`, `page=0`, `page=abc`): hàm `parsePage` kiểm tra `Number.isInteger(num) && num >= 1`, nếu sai tự động đưa về trang `1`.
+- Tham số `page` vượt quá tổng số trang (ví dụ `page=999`): API trả về mảng rỗng và giao diện hiển thị trạng thái `empty-state` ("Chưa có sản phẩm nào.") thay vì lỗi.

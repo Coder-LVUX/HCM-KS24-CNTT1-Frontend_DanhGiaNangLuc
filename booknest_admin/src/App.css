@@ -186,6 +186,32 @@ body {
   background-color: rgba(0, 0, 0, 0.45);
 }
 
+/* Thanh tìm kiếm và lọc */
+.filters {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.search {
+  flex: 1;
+  padding: 8px 12px;
+  font-size: 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #1f2937;
+}
+
+.select {
+  padding: 8px 12px;
+  font-size: 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #1f2937;
+}
+
 /* Giao diện điện thoại (< 768px) */
 @media (max-width: 767px) {
   .header {
@@ -194,6 +220,10 @@ body {
 
   .main {
     padding: 16px 12px;
+  }
+
+  .filters {
+    flex-direction: column;
   }
 
   .box {

@@ -1,51 +1,92 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../api/axiosClient.js';
 import ProductTable from '../components/ProductTable.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import useDebounce from '../hooks/useDebounce.js';
+import useProductSearch from '../hooks/useProductSearch.js';
+
+const LIMIT = 8;
+
+// Lay so trang tu URL
+function parsePage(value) {
+  const num = Number(value);
+  return Number.isInteger(num) && num >= 1 ? num : 1;
+}
 
 export default function ProductListPage() {
   const location = useLocation();
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
 
+  const qFromUrl = searchParams.get('q') || '';
+  const category = searchParams.get('category') || '';
+  const status = searchParams.get('status') || '';
+  const page = parsePage(searchParams.get('page'));
+
+  const [searchText, setSearchText] = useState(qFromUrl);
+  const debouncedSearch = useDebounce(searchText, 500);
+
+  const [categories, setCategories] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
   const [productToDelete, setProductToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [toast, setToast] = useState(location.state?.toast || '');
 
-  // Tai danh sach san pham tu API
+  // Tai danh muc cho bo loc
   useEffect(() => {
     let cancelled = false;
-
-    async function loadProducts() {
-      setLoading(true);
-      setError('');
+    async function loadCategories() {
       try {
-        const res = await api.get('/products', {
-          params: { page: 1, limit: 8 },
-        });
+        const res = await api.get('/categories');
         if (!cancelled) {
-          setProducts(res.data.data || []);
+          setCategories(res.data || []);
         }
-      } catch (err) {
-        if (!cancelled) {
-          const msg = err.response?.data?.message || err.message || 'Không thể tải danh sách sản phẩm';
-          setError(msg);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+      } catch {
+        // Bo qua neu loi tai danh muc
       }
     }
-
-    loadProducts();
+    loadCategories();
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, []);
+
+  // Dong bo o tim kiem khi Back/Forward
+  useEffect(() => {
+    setSearchText(qFromUrl);
+  }, [qFromUrl]);
+
+  // Cap nhat URL sau debounce 500ms
+  useEffect(() => {
+    const trimmed = debouncedSearch.trim();
+    if (debouncedSearch === searchText && trimmed !== qFromUrl) {
+      updateUrlParams({ q: trimmed, category, status, page: 1 });
+    }
+  }, [debouncedSearch]);
+
+  function updateUrlParams(next) {
+    const params = {};
+    if (next.q) params.q = next.q;
+    if (next.category) params.category = next.category;
+    if (next.status) params.status = next.status;
+    if (next.page && next.page > 1) params.page = String(next.page);
+    setSearchParams(params);
+  }
+
+  // Goi API theo URL
+  const { data: products, total, loading, error } = useProductSearch(
+    {
+      q: qFromUrl.trim() || undefined,
+      category: category || undefined,
+      status: status || undefined,
+      page,
+      limit: LIMIT,
+    },
+    reloadKey,
+  );
+
+  const totalPages = Math.max(1, Math.ceil(total / LIMIT));
 
   useEffect(() => {
     if (!toast) return;
@@ -53,22 +94,38 @@ export default function ProductListPage() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  function handleCategoryChange(e) {
+    updateUrlParams({ q: qFromUrl, category: e.target.value, status, page: 1 });
+  }
+
+  function handleStatusChange(e) {
+    updateUrlParams({ q: qFromUrl, category, status: e.target.value, page: 1 });
+  }
+
+  function handlePageChange(nextPage) {
+    if (nextPage < 1 || nextPage > totalPages) return;
+    updateUrlParams({ q: qFromUrl, category, status, page: nextPage });
+  }
+
   async function handleConfirmDelete() {
     if (!productToDelete || deleting) return;
     setDeleting(true);
+    setDeleteError('');
     try {
       await api.delete(`/products/${productToDelete.id}`);
-      setProducts((prev) => prev.filter((item) => item.id !== productToDelete.id));
       setProductToDelete(null);
       setToast('Đã xoá sản phẩm');
+      setReloadKey((k) => k + 1);
     } catch (err) {
       const msg = err.response?.data?.message || 'Xoá sản phẩm thất bại';
-      setError(msg);
+      setDeleteError(msg);
       setProductToDelete(null);
     } finally {
       setDeleting(false);
     }
   }
+
+  const displayError = error || deleteError;
 
   return (
     <section>
@@ -86,36 +143,110 @@ export default function ProductListPage() {
         </div>
       )}
 
+      <div className="filters">
+        <select
+          data-testid="status-filter"
+          className="select"
+          value={status}
+          onChange={handleStatusChange}
+        >
+          <option value="">Tất cả trạng thái</option>
+          <option value="active">Đang phát hành</option>
+          <option value="inactive">Ngừng phát hành</option>
+        </select>
+
+        <select
+          data-testid="category-filter"
+          className="select"
+          value={category}
+          onChange={handleCategoryChange}
+        >
+          <option value="">Tất cả danh mục</option>
+          {categories.map((cat) => (
+            <option key={cat.id} value={cat.id}>
+              {cat.name}
+            </option>
+          ))}
+        </select>
+
+        <input
+          type="text"
+          data-testid="search-input"
+          className="search"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder="Tìm theo tên hoặc SKU..."
+        />
+      </div>
+
       {loading && (
         <div data-testid="loading" className="box state">
           Đang tải danh sách sản phẩm...
         </div>
       )}
 
-      {!loading && error && (
+      {!loading && displayError && (
         <div data-testid="error-message" className="box state err">
-          <p>{error}</p>
+          <p>{displayError}</p>
           <button
             type="button"
             data-testid="retry-button"
             className="btn btn-outline-secondary"
-            onClick={() => setReloadKey((k) => k + 1)}
+            onClick={() => {
+              setDeleteError('');
+              setReloadKey((k) => k + 1);
+            }}
           >
             Thử lại
           </button>
         </div>
       )}
 
-      {!loading && !error && products.length === 0 && (
+      {!loading && !displayError && products.length === 0 && (
         <div data-testid="empty-state" className="box state">
           Chưa có sản phẩm nào.
         </div>
       )}
 
-      {!loading && !error && products.length > 0 && (
-        <div className="box">
-          <ProductTable products={products} onDelete={setProductToDelete} />
-        </div>
+      {!loading && !displayError && products.length > 0 && (
+        <>
+          <div className="box">
+            <ProductTable products={products} onDelete={setProductToDelete} />
+          </div>
+
+          {/* Phan trang (Bootstrap) */}
+          <nav data-testid="pagination" className="mt-3 d-flex justify-content-center">
+            <ul className="pagination mb-0">
+              <li className={`page-item ${page <= 1 ? 'disabled' : ''}`}>
+                <button
+                  type="button"
+                  data-testid="page-prev"
+                  className="page-link"
+                  disabled={page <= 1}
+                  onClick={() => handlePageChange(page - 1)}
+                >
+                  Trước
+                </button>
+              </li>
+              <li className="page-item disabled">
+                <span data-testid="page-current" className="page-link text-dark">
+                  {page} / {totalPages}
+                </span>
+              </li>
+              <li className={`page-item ${page >= totalPages ? 'disabled' : ''}`}>
+                <button
+                  type="button"
+                  data-testid="page-next"
+                  className="page-link"
+                  disabled={page >= totalPages}
+                  onClick={() => handlePageChange(page + 1)}
+                >
+                  Sau
+                </button>
+              </li>
+            </ul>
+          </nav>
+        </>
       )}
 
       <ConfirmDialog
